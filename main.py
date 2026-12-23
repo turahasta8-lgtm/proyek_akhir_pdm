@@ -1,7 +1,9 @@
+import streamlit as st
 from datetime import date, timedelta
+import pandas as pd
 
 DENDA_PER_HARI = 1000
-LAMA_PINJAM = 7  # hari
+LAMA_PINJAM = 7
 
 
 def rp(n):
@@ -48,7 +50,7 @@ class Peminjaman:
         if self.diperpanjang:
             return "Perpanjangan hanya boleh satu kali."
         if self.hitung_keterlambatan() > 0:
-            return "Buku terlambat. Kembalikan dulu dan bayar denda."
+            return "Buku terlambat. Kembalikan dulu."
         self.jatuh_tempo += timedelta(days=LAMA_PINJAM)
         self.diperpanjang = True
         return f"Diperpanjang sampai {self.jatuh_tempo}."
@@ -60,21 +62,31 @@ class Perpustakaan:
         self.pinjaman = []
         self._next_buku = 1
         self._next_pinjam = 1
-        for j, p, k, s in [
+
+        data = [
             ("Rekayasa Perangkat Lunak", "Roger Pressman", "Teknologi", 3),
             ("Basis Data: Konsep dan Desain", "Abdul Kadir", "Teknologi", 2),
             ("Analisis dan Desain Sistem", "Kenneth Kendall", "Teknologi", 1),
             ("Laskar Pelangi", "Andrea Hirata", "Novel", 4),
             ("Bumi Manusia", "Pramoedya Ananta Toer", "Novel", 0),
             ("Sapiens", "Yuval Noah Harari", "Sejarah", 2),
-        ]:
-            self.tambah_buku(j, p, k, s)
-        # contoh data: satu pinjaman terlambat 3 hari
-        hari_ini = date.today()
-        self._catat(self.cari_id(3), hari_ini - timedelta(days=10), hari_ini - timedelta(days=3))
-        self._catat(self.cari_id(4), hari_ini - timedelta(days=2), hari_ini + timedelta(days=5))
+        ]
 
-    # --- buku ---
+        for j, p, k, s in data:
+            self.tambah_buku(j, p, k, s)
+
+        hari_ini = date.today()
+        self._catat(
+            self.cari_id(3),
+            hari_ini - timedelta(days=10),
+            hari_ini - timedelta(days=3)
+        )
+        self._catat(
+            self.cari_id(4),
+            hari_ini - timedelta(days=2),
+            hari_ini + timedelta(days=5)
+        )
+
     def tambah_buku(self, judul, pengarang, kategori, stok):
         b = Buku(self._next_buku, judul, pengarang, kategori, stok)
         self._next_buku += 1
@@ -86,7 +98,10 @@ class Perpustakaan:
 
     def cari(self, kata):
         kata = kata.lower()
-        return [b for b in self.buku if kata in (b.judul + " " + b.pengarang + " " + b.kategori).lower()]
+        return [
+            b for b in self.buku
+            if kata in (b.judul + " " + b.pengarang + " " + b.kategori).lower()
+        ]
 
     def hapus_buku(self, id_buku):
         b = self.cari_id(id_buku)
@@ -95,12 +110,13 @@ class Perpustakaan:
         if any(p.buku is b and p.aktif() for p in self.pinjaman):
             return "Buku sedang dipinjam, tidak bisa dihapus."
         self.buku.remove(b)
-        return "Buku dihapus."
+        return "Buku berhasil dihapus."
 
-    # --- transaksi ---
     def _catat(self, buku, tgl_pinjam, jatuh_tempo):
         buku.stok -= 1
-        p = Peminjaman(self._next_pinjam, buku, tgl_pinjam, jatuh_tempo)
+        p = Peminjaman(
+            self._next_pinjam, buku, tgl_pinjam, jatuh_tempo
+        )
         self._next_pinjam += 1
         self.pinjaman.append(p)
         return p
@@ -113,8 +129,11 @@ class Perpustakaan:
             return "Stok habis."
         if any(p.buku is b and p.aktif() for p in self.pinjaman):
             return "Anda sudah meminjam buku ini."
+
         hari_ini = date.today()
-        p = self._catat(b, hari_ini, hari_ini + timedelta(days=LAMA_PINJAM))
+        p = self._catat(
+            b, hari_ini, hari_ini + timedelta(days=LAMA_PINJAM)
+        )
         return f"Berhasil dipinjam. Jatuh tempo {p.jatuh_tempo}."
 
     def cari_pinjaman(self, id_pinjam):
@@ -124,127 +143,324 @@ class Perpustakaan:
         p = self.cari_pinjaman(id_pinjam)
         if not p or not p.aktif():
             return "Pinjaman aktif tidak ditemukan."
+
         p.denda = p.hitung_denda()
         p.tgl_kembali = date.today()
         p.buku.stok += 1
+
         if p.denda:
-            return f"Dikembalikan. Terlambat {p.hitung_keterlambatan()} hari, denda {rp(p.denda)}."
+            return (
+                f"Dikembalikan. Terlambat "
+                f"{p.hitung_keterlambatan()} hari, "
+                f"denda {rp(p.denda)}."
+            )
         return "Dikembalikan tepat waktu."
 
 
-# ---------- tampilan terminal ----------
-def tampil_buku(daftar):
-    if not daftar:
-        print("Tidak ada buku yang cocok.")
-        return
-    print(f"{'ID':<4}{'Judul':<34}{'Pengarang':<24}{'Kategori':<11}Stok")
-    for b in daftar:
-        print(f"{b.id:<4}{b.judul[:32]:<34}{b.pengarang[:22]:<24}{b.kategori:<11}{b.stok}")
+# ---------- KONFIGURASI WEBSITE ----------
 
+st.set_page_config(
+    page_title="Perpustakaan Kampus",
+    page_icon="📚",
+    layout="wide"
+)
 
-def tampil_pinjaman(daftar):
-    if not daftar:
-        print("Belum ada data.")
-        return
-    print(f"{'ID':<4}{'Buku':<32}{'Pinjam':<12}{'Jatuh tempo':<13}{'Status'}")
-    for p in daftar:
-        if p.aktif():
-            t = p.hitung_keterlambatan()
-            status = f"TERLAMBAT {t} hari, denda {rp(t * DENDA_PER_HARI)}" if t else "Aktif"
-        else:
-            status = f"Kembali {p.tgl_kembali}" + (f", denda {rp(p.denda)}" if p.denda else "")
-        print(f"{p.id:<4}{p.buku.judul[:30]:<32}{str(p.tgl_pinjam):<12}{str(p.jatuh_tempo):<13}{status}")
+# Menyimpan objek selama sesi pengguna berjalan
+if "app" not in st.session_state:
+    st.session_state.app = Perpustakaan()
 
+app = st.session_state.app
 
-def baca_angka(teks):
-    try:
-        return int(input(teks).strip())
-    except ValueError:
-        return None
+st.title("Sistem Informasi Perpustakaan")
+st.caption("Sistem Manajemen Perpustakaan Kampus")
 
+# ---------- SIDEBAR ----------
 
-def menu_anggota(app):
-    while True:
-        print("\n== MENU ANGGOTA ==\n1. Cari/lihat katalog\n2. Pinjam buku\n3. Pinjaman saya\n"
-              "4. Perpanjang\n5. Kembalikan buku\n6. Riwayat dan denda\n0. Keluar")
-        pilih = input("Pilih: ").strip()
-        if pilih == "1":
-            tampil_buku(app.cari(input("Kata kunci (kosongkan untuk semua): ")))
-        elif pilih == "2":
-            tampil_buku(app.buku)
-            n = baca_angka("ID buku yang dipinjam: ")
-            print(app.pinjam(n) if n else "Masukkan angka ID.")
-        elif pilih == "3":
-            tampil_pinjaman([p for p in app.pinjaman if p.aktif()])
-        elif pilih == "4":
-            n = baca_angka("ID pinjaman: ")
-            p = app.cari_pinjaman(n) if n else None
-            print(p.perpanjang() if p else "Pinjaman tidak ditemukan.")
-        elif pilih == "5":
-            n = baca_angka("ID pinjaman: ")
-            print(app.kembalikan(n) if n else "Masukkan angka ID.")
-        elif pilih == "6":
-            tampil_pinjaman(app.pinjaman)
-            print("Total denda:", rp(sum(p.hitung_denda() for p in app.pinjaman)))
-        elif pilih == "0":
-            return
-        else:
-            print("Pilihan tidak dikenal.")
+st.sidebar.title("Menu Perpustakaan")
 
+role = st.sidebar.selectbox(
+    "Masuk sebagai",
+    ["Anggota", "Petugas"]
+)
 
-def menu_petugas(app):
-    while True:
-        print("\n== MENU PETUGAS ==\n1. Lihat buku\n2. Tambah buku\n3. Hapus buku\n"
-              "4. Lihat semua transaksi\n5. Proses pengembalian\n6. Laporan\n0. Keluar")
-        pilih = input("Pilih: ").strip()
-        if pilih == "1":
-            tampil_buku(app.buku)
-        elif pilih == "2":
-            j = input("Judul: ").strip()
-            p = input("Pengarang: ").strip()
-            k = input("Kategori: ").strip() or "Umum"
-            s = baca_angka("Stok: ")
-            if not j or not p or s is None or s < 0:
-                print("Judul, pengarang, dan stok (angka 0 atau lebih) wajib diisi.")
+if role == "Anggota":
+    menu = st.sidebar.radio(
+        "Navigasi",
+        [
+            "Dashboard",
+            "Katalog Buku",
+            "Pinjam Buku",
+            "Pinjaman Saya",
+            "Perpanjang",
+            "Pengembalian",
+            "Riwayat dan Denda"
+        ]
+    )
+else:
+    menu = st.sidebar.radio(
+        "Navigasi",
+        [
+            "Dashboard",
+            "Lihat Buku",
+            "Tambah Buku",
+            "Hapus Buku",
+            "Semua Transaksi",
+            "Proses Pengembalian",
+            "Laporan"
+        ]
+    )
+
+# ---------- DASHBOARD ----------
+
+if menu == "Dashboard":
+    aktif = [p for p in app.pinjaman if p.aktif()]
+
+    terlambat = [
+        p for p in aktif if p.hitung_keterlambatan() > 0
+    ]
+
+    total_stok = sum(b.stok for b in app.buku)
+    total_denda = sum(
+        p.hitung_denda() for p in app.pinjaman
+    )
+
+    st.subheader("Dashboard Perpustakaan")
+
+    c1, c2, c3, c4 = st.columns(4)
+
+    c1.metric("Judul Buku", len(app.buku))
+    c2.metric("Stok Tersedia", total_stok)
+    c3.metric("Sedang Dipinjam", len(aktif))
+    c4.metric("Terlambat", len(terlambat))
+
+    st.divider()
+    st.subheader("Informasi Perpustakaan")
+
+    st.info(f"Total denda saat ini: {rp(total_denda)}")
+
+    st.subheader("Daftar Buku")
+
+    st.dataframe(
+        pd.DataFrame([
+            {
+                "ID": b.id,
+                "Judul": b.judul,
+                "Pengarang": b.pengarang,
+                "Kategori": b.kategori,
+                "Stok": b.stok
+            }
+            for b in app.buku
+        ]),
+        use_container_width=True,
+        hide_index=True
+    )
+
+# ---------- KATALOG / LIHAT BUKU ----------
+
+elif menu in ["Katalog Buku", "Lihat Buku"]:
+    st.subheader(" Katalog Buku")
+
+    kata = st.text_input("Cari judul, pengarang, atau kategori")
+
+    daftar = app.cari(kata) if kata else app.buku
+
+    st.dataframe(
+        pd.DataFrame([
+            {
+                "ID": b.id,
+                "Judul": b.judul,
+                "Pengarang": b.pengarang,
+                "Kategori": b.kategori,
+                "Stok": b.stok,
+                "Status": "Tersedia" if b.stok > 0 else "Habis"
+            }
+            for b in daftar
+        ]),
+        use_container_width=True,
+        hide_index=True
+    )
+
+# ---------- TAMBAH BUKU ----------
+
+elif menu == "Tambah Buku":
+    st.subheader("Tambah Buku")
+
+    with st.form("form_tambah"):
+        judul = st.text_input("Judul buku")
+        pengarang = st.text_input("Nama pengarang")
+        kategori = st.text_input("Kategori", value="Umum")
+        stok = st.number_input("Jumlah stok", min_value=0, step=1)
+
+        submit = st.form_submit_button("Simpan Buku")
+
+        if submit:
+            if not judul.strip() or not pengarang.strip():
+                st.error("Judul dan pengarang wajib diisi.")
             else:
-                app.tambah_buku(j, p, k, s)
-                print("Buku ditambahkan.")
-        elif pilih == "3":
-            n = baca_angka("ID buku: ")
-            print(app.hapus_buku(n) if n else "Masukkan angka ID.")
-        elif pilih == "4":
-            tampil_pinjaman(app.pinjaman)
-        elif pilih == "5":
-            n = baca_angka("ID pinjaman: ")
-            print(app.kembalikan(n) if n else "Masukkan angka ID.")
-        elif pilih == "6":
-            aktif = [p for p in app.pinjaman if p.aktif()]
-            print(f"Judul buku       : {len(app.buku)}")
-            print(f"Eksemplar tersedia: {sum(b.stok for b in app.buku)}")
-            print(f"Sedang dipinjam  : {len(aktif)}")
-            print(f"Terlambat        : {sum(1 for p in aktif if p.hitung_keterlambatan() > 0)}")
-            print(f"Total denda      : {rp(sum(p.hitung_denda() for p in app.pinjaman))}")
-        elif pilih == "0":
-            return
-        else:
-            print("Pilihan tidak dikenal.")
+                app.tambah_buku(
+                    judul.strip(),
+                    pengarang.strip(),
+                    kategori.strip() or "Umum",
+                    int(stok)
+                )
+                st.success("Buku berhasil ditambahkan!")
 
+# ---------- HAPUS BUKU ----------
 
-def main():
-    app = Perpustakaan()
-    while True:
-        print("\n=== PERPUSTAKAAN KAMPUS ===\n1. Masuk sebagai Anggota\n2. Masuk sebagai Petugas\n0. Keluar")
-        pilih = input("Pilih: ").strip()
-        if pilih == "1":
-            menu_anggota(app)
-        elif pilih == "2":
-            menu_petugas(app)
-        elif pilih == "0":
-            print("Terima kasih.")
-            break
-        else:
-            print("Pilihan tidak dikenal.")
+elif menu == "Hapus Buku":
+    st.subheader("Hapus Buku")
 
+    if app.buku:
+        pilihan = st.selectbox(
+            "Pilih buku",
+            app.buku,
+            format_func=lambda b: f"{b.id} - {b.judul}"
+        )
 
-if __name__ == "__main__":
-    main()
+        if st.button("Hapus Buku", type="primary"):
+            hasil = app.hapus_buku(pilihan.id)
+            if hasil == "Buku dihapus.":
+                st.success(hasil)
+            else:
+                st.error(hasil)
+    else:
+        st.info("Belum ada buku.")
+
+# ---------- PINJAM BUKU ----------
+
+elif menu == "Pinjam Buku":
+    st.subheader("Peminjaman Buku")
+
+    tersedia = [b for b in app.buku if b.stok > 0]
+
+    if tersedia:
+        pilihan = st.selectbox(
+            "Pilih buku yang ingin dipinjam",
+            tersedia,
+            format_func=lambda b: f"{b.judul} (Stok: {b.stok})"
+        )
+
+        st.write(f"Lama peminjaman: {LAMA_PINJAM} hari")
+
+        if st.button("Pinjam Sekarang", type="primary"):
+            st.success(app.pinjam(pilihan.id))
+    else:
+        st.warning("Tidak ada buku yang tersedia.")
+
+# ---------- PINJAMAN SAYA ----------
+
+elif menu == "Pinjaman Saya":
+    st.subheader("Pinjaman Aktif")
+
+    daftar = [p for p in app.pinjaman if p.aktif()]
+
+    st.dataframe(
+        pd.DataFrame([
+            {
+                "ID Pinjaman": p.id,
+                "Judul Buku": p.buku.judul,
+                "Tanggal Pinjam": p.tgl_pinjam,
+                "Jatuh Tempo": p.jatuh_tempo,
+                "Keterlambatan": p.hitung_keterlambatan(),
+                "Denda": rp(p.hitung_denda())
+            }
+            for p in daftar
+        ]),
+        use_container_width=True,
+        hide_index=True
+    )
+
+# ---------- PERPANJANG ----------
+
+elif menu == "Perpanjang":
+    st.subheader("Perpanjangan Peminjaman")
+
+    aktif = [p for p in app.pinjaman if p.aktif()]
+
+    if aktif:
+        pilihan = st.selectbox(
+            "Pilih transaksi",
+            aktif,
+            format_func=lambda p: f"{p.id} - {p.buku.judul}"
+        )
+
+        if st.button("Perpanjang 7 Hari"):
+            hasil = pilihan.perpanjang()
+            if hasil.startswith("Diperpanjang"):
+                st.success(hasil)
+            else:
+                st.warning(hasil)
+    else:
+        st.info("Tidak ada pinjaman aktif.")
+
+# ---------- PENGEMBALIAN ----------
+
+elif menu in ["Pengembalian", "Proses Pengembalian"]:
+    st.subheader("Pengembalian Buku")
+
+    aktif = [p for p in app.pinjaman if p.aktif()]
+
+    if aktif:
+        pilihan = st.selectbox(
+            "Pilih pinjaman",
+            aktif,
+            format_func=lambda p: f"{p.id} - {p.buku.judul}"
+        )
+
+        denda = pilihan.hitung_denda()
+
+        st.write(f"Jatuh tempo: {pilihan.jatuh_tempo}")
+        st.write(f"Denda saat ini: {rp(denda)}")
+
+        if st.button("Konfirmasi Pengembalian", type="primary"):
+            hasil = app.kembalikan(pilihan.id)
+            st.success(hasil)
+    else:
+        st.info("Tidak ada buku yang sedang dipinjam.")
+
+# ---------- TRANSAKSI ----------
+
+elif menu in ["Riwayat dan Denda", "Semua Transaksi"]:
+    st.subheader("📑 Riwayat Transaksi")
+
+    st.dataframe(
+        pd.DataFrame([
+            {
+                "ID": p.id,
+                "Buku": p.buku.judul,
+                "Tanggal Pinjam": p.tgl_pinjam,
+                "Jatuh Tempo": p.jatuh_tempo,
+                "Tanggal Kembali": p.tgl_kembali or "-",
+                "Status": "Aktif" if p.aktif() else "Dikembalikan",
+                "Denda": rp(p.hitung_denda())
+            }
+            for p in app.pinjaman
+        ]),
+        use_container_width=True,
+        hide_index=True
+    )
+
+    total = sum(p.hitung_denda() for p in app.pinjaman)
+    st.info(f"Total denda: {rp(total)}")
+
+# ---------- LAPORAN ----------
+
+elif menu == "Laporan":
+    st.subheader(" Laporan Perpustakaan")
+
+    aktif = [p for p in app.pinjaman if p.aktif()]
+    terlambat = [
+        p for p in aktif if p.hitung_keterlambatan() > 0
+    ]
+
+    st.metric("Total Judul Buku", len(app.buku))
+    st.metric("Eksemplar Tersedia", sum(b.stok for b in app.buku))
+    st.metric("Sedang Dipinjam", len(aktif))
+    st.metric("Terlambat", len(terlambat))
+    st.metric(
+        "Total Denda",
+        rp(sum(p.hitung_denda() for p in app.pinjaman))
+    )
+
+st.sidebar.divider()
+st.sidebar.caption("Sistem Informasi Perpustakaan Kampus")
